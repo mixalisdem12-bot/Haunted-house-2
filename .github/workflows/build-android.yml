@@ -4,40 +4,48 @@ name: Build Haunted House APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract ZIP
+      - name: Find and extract game ZIP
+        shell: bash
         run: |
-          echo "Searching for game ZIP..."
-          ZIP_FILE=$(find . -maxdepth 3 -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
+          set -e
+
+          ZIP_FILE=$(find . -maxdepth 3 -type f -iname "*.zip" \
+            -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: No ZIP file found!"
+            echo "ERROR: Game ZIP not found!"
             find . -maxdepth 3 -type f
             exit 1
           fi
 
-          echo "Found: $ZIP_FILE"
+          echo "Found ZIP: $ZIP_FILE"
+
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
 
           PROJECT_FILE=$(find extracted -name project.godot -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found inside ZIP"
-            find extracted -maxdepth 4 -type f
+            echo "ERROR: project.godot not found!"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> $GITHUB_ENV
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Game project found at: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -45,12 +53,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android packages
-        run: |
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
 
       - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
@@ -59,15 +67,40 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Import game
-        run: godot --headless --editor --path "$PROJECT_DIR" --quit
-
-      - name: Build APK
+      - name: Configure Godot Android paths
+        shell: bash
         run: |
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/haunted-house.apk"
+          mkdir -p ~/.config/godot
+
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Import game project
+        run: |
+          godot --headless --editor \
+            --path "$PROJECT_DIR" --quit
+
+      - name: Export Android APK
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug "Android" \
+            "$GITHUB_WORKSPACE/haunted-house.apk"
+
+      - name: Verify APK
+        run: |
+          test -s haunted-house.apk
+          ls -lh haunted-house.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: THE-HAUNTED-HOUSE-APK
           path: haunted-house.apk
+          if-no-files-found: error
+          retention-days: 7
