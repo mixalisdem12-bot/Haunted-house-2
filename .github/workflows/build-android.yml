@@ -24,9 +24,11 @@ jobs:
             -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "Game ZIP not found!"
+            echo "ERROR: Game ZIP not found!"
             exit 1
           fi
+
+          echo "Found ZIP: $ZIP_FILE"
 
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
@@ -34,7 +36,7 @@ jobs:
           PROJECT_FILE=$(find extracted -name project.godot -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found!"
+            echo "ERROR: project.godot not found!"
             exit 1
           fi
 
@@ -60,53 +62,53 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Repair Android export preset
+      - name: Rebuild Android export preset
         shell: bash
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
+          cat > "$PROJECT_DIR/export_presets.cfg" <<'EOF'
+          [preset.0]
 
-          path = Path(os.environ["PROJECT_DIR"]) / "export_presets.cfg"
-          lines = path.read_text().splitlines()
+          name="Android"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
 
-          try:
-              start = lines.index("[preset.0]")
-          except ValueError:
-              raise SystemExit("ERROR: Android preset missing!")
+          [preset.0.options]
 
-          end = next(
-              (i for i in range(start + 1, len(lines))
-               if lines[i].startswith("[")),
-              len(lines)
-          )
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/export_format=0
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          package/unique_name="com.openai.hauntedhouse"
+          package/name="The Haunted House"
+          package/signed=true
+          version/code=1
+          version/name="1.0"
+          screen/immersive_mode=true
+          screen/orientation=1
+          permissions/internet=false
+          EOF
 
-          section = lines[start + 1:end]
-
-          required = {
-              "export_filter": '"all_resources"',
-              "include_filter": '""',
-              "exclude_filter": '""',
-              "export_path": '""'
-          }
-
-          for key, value in required.items():
-              if not any(line.startswith(key + "=") for line in section):
-                  section.append(f"{key}={value}")
-
-          lines[start + 1:end] = section
-          path.write_text("\n".join(lines) + "\n")
-
-          result = path.read_text()
-          for key in required:
-              if key + "=" not in result.split("[preset.0.options]")[0]:
-                  raise SystemExit(f"ERROR: {key} was not saved!")
-
-          print("Android preset repaired successfully!")
-          print(result)
-          PY
+          echo "Android preset created:"
+          cat "$PROJECT_DIR/export_presets.cfg"
 
       - name: Configure Godot Android paths
+        shell: bash
         run: |
           mkdir -p ~/.config/godot
 
@@ -122,6 +124,11 @@ jobs:
         run: |
           godot --headless --editor \
             --path "$PROJECT_DIR" --quit
+
+      - name: Start Android Debug Bridge
+        run: |
+          adb start-server
+          adb version
 
       - name: Export Android APK
         run: |
