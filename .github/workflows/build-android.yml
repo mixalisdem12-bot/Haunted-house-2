@@ -14,10 +14,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract game ZIP
+      - name: Find and extract ZIP
         run: |
-          unzip -o haunted-house-android-project-complete.zip -d extracted
-          test -f extracted/haunted_house/project.godot
+          echo "Searching for game ZIP..."
+          ZIP_FILE=$(find . -maxdepth 3 -type f -iname "*.zip" -not -path "./.git/*" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: No ZIP file found!"
+            find . -maxdepth 3 -type f
+            exit 1
+          fi
+
+          echo "Found: $ZIP_FILE"
+          mkdir -p extracted
+          unzip -o "$ZIP_FILE" -d extracted
+
+          PROJECT_FILE=$(find extracted -name project.godot -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found inside ZIP"
+            find extracted -maxdepth 4 -type f
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> $GITHUB_ENV
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -39,23 +59,12 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Godot Android
-        run: |
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-4.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          EOF
-
       - name: Import game
-        run: |
-          godot --headless --editor --path extracted/haunted_house --quit
+        run: godot --headless --editor --path "$PROJECT_DIR" --quit
 
       - name: Build APK
         run: |
-          godot --headless --path extracted/haunted_house --export-debug "Android" "$GITHUB_WORKSPACE/haunted-house.apk"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/haunted-house.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
