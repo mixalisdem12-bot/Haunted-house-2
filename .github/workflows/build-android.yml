@@ -25,11 +25,8 @@ jobs:
 
           if [ -z "$ZIP_FILE" ]; then
             echo "ERROR: Game ZIP not found!"
-            find . -maxdepth 3 -type f
             exit 1
           fi
-
-          echo "Found ZIP: $ZIP_FILE"
 
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
@@ -41,11 +38,7 @@ jobs:
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Game project found at: $PROJECT_DIR"
+          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -67,8 +60,48 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Godot Android paths
+      - name: Repair Android export preset
         shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path(os.environ["PROJECT_DIR"]) / "export_presets.cfg"
+          text = path.read_text()
+
+          match = re.search(
+              r'(?ms)^\[preset\.0\]\n(.*?)(?=^\[|\Z)',
+              text
+          )
+
+          if not match:
+              raise SystemExit("Android preset not found!")
+
+          section = match.group(1)
+
+          required = {
+              "export_filter": '"all_resources"',
+              "include_filter": '""',
+              "exclude_filter": '""'
+          }
+
+          for key, value in required.items():
+              if not re.search(rf'(?m)^{key}=', section):
+                  section += f'{key}={value}\n'
+
+          text = (
+              text[:match.start(1)]
+              + section
+              + text[match.end(1):]
+          )
+
+          path.write_text(text)
+          print("Android export preset repaired!")
+          PY
+
+      - name: Configure Godot Android paths
         run: |
           mkdir -p ~/.config/godot
 
